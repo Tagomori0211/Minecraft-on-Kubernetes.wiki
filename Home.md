@@ -40,14 +40,14 @@ CrashLoopBackOff
 
 ## 調査プロセス
 
-### 1. Pod 状況確認
+#### 1. Pod 状況確認
 ```sh
 kubectl get pods -n minecraft
 ```
 ↓  
 Lobby/Survival が CrashLoopBackOff
 
-### 2. ログ確認
+#### 2. ログ確認
 ```sh
 kubectl logs deploy/deploy-lobby -n minecraft
 kubectl logs deploy/deploy-survival -n minecraft
@@ -59,7 +59,7 @@ FileAlreadyExistsException: /data/config/paper-global.yml
 ```
 configファイルの上書きエラー
 
-### 3. 設定チェック (ConfigMap / Volume)
+#### 3. 設定チェック (ConfigMap / Volume)
 ```sh
 kubectl describe deploy deploy-lobby -n minecraft
 kubectl describe deploy deploy-survival -n minecraft
@@ -76,7 +76,7 @@ Mounts:
 ## 対応内容
 以下の対応を実施  
 
-### 1. ConfigMapからの設定コピーを停止(lobby)
+#### 1. ConfigMapからの設定コピーを停止(lobby)
 ```
 kubectl edit deployment deploy-lobby
 ```
@@ -88,7 +88,7 @@ volumeMountsから
   subPath: paper-global.yml
 ```
 を削除
-### 2. 再デプロイ(lobby)
+#### 2. 再デプロイ(lobby)
 ```
 kubectl rollout restart deployment deploy-lobby
 ```
@@ -101,7 +101,7 @@ kubectl scale deploy deploy-lobby --replicas=1
 ```
 正しいPodが1つだけ動くようになった  
 lobbyの問題は解消
-### 3. ConfigMapでコピー先の変更(survival)
+#### 3. ConfigMapでコピー先の変更(survival)
 ```
 kubectl edit deployment deploy-survival
 ```
@@ -115,9 +115,9 @@ mountPath: /data/config/paper-global.yml
 mountPath: /config/paper-global.yml
 ```
 設定は /config 側に置くのが本来推奨されている  
-### 4. 再デプロイ(survivalで2と同じ手順)
+#### 4. 再デプロイ(survivalで2と同じ手順)
 survivalの問題は解消
-### 5. velocityのロールバック
+#### 5. velocityのロールバック
 本来動いていたvelocityを変更したことにより別の障害が発生  
 今回の障害とは関係がなかったので設定をロールバックし解消  
 
