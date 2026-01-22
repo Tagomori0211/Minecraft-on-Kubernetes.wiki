@@ -5,5 +5,5 @@
 - **運用フロー**
   - [[Operations]]
 - **Postmortm**
- - [[Operations Postmortem Template]]
- - [[Operations Postmortem PaperMC ファイル競合]] 
+  - [[Operations Postmortem Template]]
+  - [[Operations Postmortem PaperMC ファイル競合]] 
