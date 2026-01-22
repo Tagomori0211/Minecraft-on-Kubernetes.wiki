@@ -348,7 +348,6 @@ kubectl top pods -n minecraft
 |-------------|------|
 | [[OVERVIEW.md]] | コラボレーター向け概要・開発環境セットアップ |
 | [[OPERATIONS]] | 運用監視フロー・障害対応手順 |
-| [[ARCHITECTURE]] | 詳細アーキテクチャ図 |
 | [[Operations/Postmortem Template]] | 障害振り返りテンプレート |
 
 ---
