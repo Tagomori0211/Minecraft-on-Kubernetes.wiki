@@ -1,4 +1,0 @@
-- [[Home]]
-- **Overview**
-- **Operations**
-  - [[Postmortem_Template|ポストモーテムテンプレート]]
