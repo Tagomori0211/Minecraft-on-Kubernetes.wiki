@@ -310,13 +310,7 @@ feat(gke): Add HPA for lobby server
 
 ---
 
-## 🔗 関連ドキュメント
 
-- [README.md](../README.md) - プロジェクト概要
-- [OPERATIONS.md](./OPERATIONS.md) - 運用監視フロー
-- [Terraform Variables](../Terraform/variables.tf) - インフラ変数定義
-
----
 
 ## ❓ FAQ
 
