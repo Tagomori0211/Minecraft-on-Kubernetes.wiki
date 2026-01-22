@@ -1,2 +1,2 @@
-Postmortem Template
-Postmortem 1st CrashBackOff対応
+ - Postmortem Template
+ - Postmortem 1st CrashBackOff対応
