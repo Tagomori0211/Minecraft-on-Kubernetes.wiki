@@ -6,6 +6,6 @@
   - [[Operations]]
 - **Postmortm**
   - [[Operations Postmortem Template]]
-  - [[PaperMC ファイル競合]]  
-  - [[waterdogpe-already-connected]]
-  - [[Bedrock版 接続障害 & Vibrant Visuals グレーアウト]]
+  - [[Operations Postmortem PaperMC ファイル競合]]  
+  - [[Operations Postmortem waterdogpe-already-connected]]
+  - [[Operations Postmortem Bedrock版 接続障害 & Vibrant Visuals グレーアウト]]
