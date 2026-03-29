@@ -4,6 +4,8 @@
   - [[OVERVIEW.md]]
 - **運用フロー**
   - [[Operations]]
+- **Modding**
+  - [[helm on Neoforge]]
 - **Postmortm**
   - [[Operations Postmortem Template]]
   - [[Operations Postmortem PaperMC ファイル競合]]  
