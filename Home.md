@@ -8,7 +8,7 @@ Minecraftマルチサーバーを **GKE Standard + オンプレミス k3s** の�
 
 | 観点 | アプローチ |
 |------|-----------|
-| **コスト最適化** | GKE Spot Pod（最大91%削減）+ オンプレ大容量メモリ活用 |
+| **コスト最適化** | GKE Standard + オンプレ大容量メモリ活用 |
 | **可用性** | プロキシ層をクラウドに配置、グローバルアクセス確保 |
 | **運用効率** | Terraform / Ansible / Kubernetes による IaC |
 | **セキュリティ** | Tailscale によるゼロトラストネットワーク |
@@ -17,7 +17,7 @@ Minecraftマルチサーバーを **GKE Standard + オンプレミス k3s** の�
 
 ## 🏗️ システムアーキテクチャ
 
-![infrastructure](.//architecture/infrastructure.svg)
+![infrastructure](https://github.com/Tagomori0211/Minecraft-on-Kubenates/blob/main/Documents/architecture/infrastructure.svg)
 ### コンポーネント一覧
 
 | レイヤー | コンポーネント | 配置 | 役割 |
@@ -67,52 +67,10 @@ flowchart LR
 
 | ツール | 用途 |
 |--------|------|
-| **Terraform** | GKE / VPC / NAT / Proxmox VM プロビジョニング |
+| **Terraform** | GKE / NAT / Proxmox VM プロビジョニング |
 | **Ansible** | k3s インストール、マニフェストデプロイ |
 | **Kubernetes** | コンテナオーケストレーション（k3s + GKE） |
-| **Tailscale** | メッシュVPN（WireGuard） |
-
----
-
-## 🌐 ネットワーク構成
-
-```mermaid
-flowchart LR
-    subgraph Public
-        Internet["Internet"]
-        IP["Static IP"]
-    end
-
-    subgraph GKE_Net["GKE Network"]
-        VPC["tak-vpc"]
-        Subnet["10.100.0.0/20"]
-        Pod["10.101.0.0/16"]
-        Svc["10.102.0.0/20"]
-    end
-
-    subgraph TS_Net["Tailscale"]
-        TS["100.x.x.x"]
-    end
-
-    subgraph K3S_Net["k3s Network"]
-        K3S_Svc["10.43.0.0/16"]
-    end
-
-    Internet --> IP
-    IP --> VPC
-    VPC --> Subnet
-    Subnet --> Pod
-    Subnet --> Svc
-    Pod <--> TS
-    TS <--> K3S_Svc
-```
-
-| CIDR | 用途 |
-|------|------|
-| `10.100.0.0/20` | GKE Subnet |
-| `10.101.0.0/16` | GKE Pod CIDR |
-| `10.102.0.0/20` | GKE Service CIDR |
-| `10.43.0.0/16` | k3s Service CIDR（Tailscale advertise） |
+| **Tailscale** | メッシュVPN |
 
 ---
 
