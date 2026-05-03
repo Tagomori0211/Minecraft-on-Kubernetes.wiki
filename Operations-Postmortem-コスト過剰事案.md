@@ -17,7 +17,7 @@
 所要時間 | 検知から解消まで約 53 時間（実作業時間 約 12 時間）
 影響範囲 | TAK Pipeline GCP プロジェクト全体（サービス影響なし、月額課金のみ）
 重要度 | High（無料クレジット枯渇後に月 ¥34,105 が露出する時限性あり）
-対応者 | @tagomori0211（しなり）
+対応者 | @tagomori0211
 
 
 <p><strong>最終削減率：割引前比 80.4%（年額 ¥329,000 削減）／ 設計目標 ¥7,650 を 13% 下回る達成</strong></p>
@@ -67,8 +67,8 @@
 月 ¥27,000 の差額は、ワークロードに対する抽象化のミスマッチがもたらした「<strong>過剰設計税</strong>」であった。</p>
 </blockquote>
 <hr>
-<p><em>Created by: @tagomori0211（しなり）</em>
+<p><em>Created by: @tagomori0211</em>
 <em>Date: 2026-05-03</em>
-<em>Reviewer: クロっち（AI assistant, Anthropic Claude）</em></p></body></html><!--EndFragment-->
+<em>Reviewer: AI assistant, Anthropic Claude</em></p></body></html><!--EndFragment-->
 </body>
 </html>
