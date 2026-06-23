@@ -137,7 +137,7 @@ Bedrock の RakNet プロトコルは L7 プロキシ（Nginx Stream UDP / Water
 - XUID 消失で多人数接続が不可（`Already connected` エラー）
 - ソースポート書き換えによるセッション切断
 
-などの障害が発生します（[ポストモーテム](../OperationPostmortem/)参照）。
+などの障害が発生します（ポストモーテム(サイドバーより)参照）。
 
 `socat` の `fork` オプションでクライアントごとに独立した UDP ソケットを生成し、Tailscale 経由で BDS の `hostPort` まで **パケットを一切改変せず** 透過転送することで完全解決しました。Java 側も同様に `socat-tcp` で NodePort へ直結し、中間プロキシ層（Velocity / nginx-stream）を撤去しています。
 
@@ -255,8 +255,8 @@ VPS 単体と同価格帯で Terraform 管理・k3s・Tailscale・VictoriaMetric
 | ドキュメント | 内容 |
 |-------------|------|
 | [OVERVIEW.md](OVERVIEW.md) | コンポーネント詳細・運用ルール・ディレクトリ構成 |
-| [ADRs.md](ADRs.md) | アーキテクチャ決定記録（技術選定の背景と根拠） |
-| [OperationPostmortem/](../OperationPostmortem/) | 障害ポストモーテム |
+| [ADRs](ADRs) | アーキテクチャ決定記録（技術選定の背景と根拠） |
+| [OperationPostmortem/](OperationPostmortem/) | 障害ポストモーテム |
 
 ---
 
