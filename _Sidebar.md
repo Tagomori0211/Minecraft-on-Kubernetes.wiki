@@ -7,7 +7,7 @@
   - [[Operations]]
 - **Modding**
   - [[helm on Neoforge]]
-- **Postmortm**
+- **Postmortem**
   - [[Operations Postmortem Template]]
   - [[Operations Postmortem PaperMC ファイル競合]]  
   - [[Operations Postmortem waterdogpe-already-connected]]
