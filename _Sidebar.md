@@ -2,6 +2,7 @@
   - [[Home]]
 - **システム概要**
   - [[OVERVIEW.md]]
+  - [[ADRs]]
 - **運用フロー**
   - [[Operations]]
 - **Modding**
