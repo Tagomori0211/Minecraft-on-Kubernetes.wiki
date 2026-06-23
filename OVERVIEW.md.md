@@ -1,327 +1,454 @@
-# 概要構成ドキュメント
+```mermaid
+flowchart LR
+    %% ───────────── TAK-Pipeline ─────────────
+    subgraph TAK["TAK-Pipeline"]
+        direction LR
+        Terraform["Terraform"]
+        Ansible["Ansible"]
+        K3s["Kubernetes"]
+        Terraform --> Ansible
+        Ansible --> K3s
+    end
 
-このドキュメントは、Minecraft Java版でのTAK Pipeline実証プロジェクトの概要説明です。
-
----
-
-## 📖 目次
-
-1. [プロジェクト概要](#プロジェクト概要)
-2. [アーキテクチャ概要](#アーキテクチャ概要)
-3. [ディレクトリ構成](#ディレクトリ構成)
-4. [環境構成](#環境構成)
-5. [開発環境セットアップ](#開発環境セットアップ)
-6. [ブランチ戦略](#ブランチ戦略)
-7. [コントリビューションガイドライン](#コントリビューションガイドライン)
-
----
-
-## プロジェクト概要
-
-### 何を作っているのか
-
-**TAK Pipeline** は、Minecraftマルチサーバーを **ハイブリッドクラウド構成** で運用するためのインフラ基盤です。
-
-```
-プレイヤー → GKE (プロキシ/ロビー) → Tailscale VPN → オンプレミス (ゲームサーバー)
+    %% ───────────── Style ─────────────
+    style TAK fill:#000,color:#fff,stroke:#fff,stroke-width:2px,textcolor:#fff;
+    style Terraform fill:#7c3aed,color:#fff,stroke:#5b21b6,stroke-width:2px;
+    style Ansible fill:#eb3325,color:#fff,stroke:#cd0025,stroke-width:2px;
+    style K3s fill:#2563eb,color:#fff,stroke:#1e40af,stroke-width:2px;
 ```
 
-### なぜこの構成なのか
+# Minecraft Hybrid Cloud Infrastructure — Overview
 
-| 要件 | 解決策 |
-|------|--------|
-| グローバルアクセス | GKE LoadBalancer で固定IP公開 |
-| 低コスト | Spot Pod + オンプレ活用 |
-| 高IPC要求 | オンプレのRyzen5 5700GでMODサーバー稼働 |
-| セキュア接続 | Tailscale によるゼロトラストVPN |
+本ドキュメントは `Minecraft-on-Kubernetes` リポジトリの**公開版構成説明**です。
+Minecraft Java / Bedrock マルチサーバーを、自宅オンプレミス基盤とクラウドを組み合わせた**ハイブリッドクラウド構成**で運用するためのインフラ全体像を記載します。
 
-### 主要な技術選定理由
-
-| 技術 | 選定理由 |
-|------|----------|
-| **GKE Autopilot** | ノード管理不要、Spot Pod対応、Pod単位課金 |
-| **k3s** | 軽量、シングルバイナリ、オンプレ向き |
-| **Tailscale** | 設定簡単、NAT越え自動、WireGuardベース |
-| **Velocity** | 高性能プロキシ、modern forwarding対応 |
+> 本ドキュメントは公開用に再編集した概要資料です。実運用上の識別子、アドレス、詳細な接続手順、復旧オペレーションの一部は意図的に抽象化しています。
 
 ---
 
-## アーキテクチャ概要
+## 目次
 
-### コンポーネント関係図
+1. [[プロジェクト概要](#プロジェクト概要)
+2. [[アーキテクチャ概要](#アーキテクチャ概要)
+3. [[コンポーネント詳細](#コンポーネント詳細)
+4. [[ネットワーク構成](#ネットワーク構成)
+5. [[監視・ログ基盤](#監視ログ基盤)
+6. [[バックアップ戦略](#バックアップ戦略)
+7. [[ディレクトリ構成](#ディレクトリ構成)
+8. [[運用ルール](#運用ルール)
+9. [[ブランチ戦略・コミット規約](#ブランチ戦略コミット規約)
+
+---
+
+# プロジェクト概要
+
+## 何を作っているのか
+
+**TAK Pipeline** は、Minecraft (Java版 / Bedrock版) のマルチサーバーを **ハイブリッドクラウド構成** で運用するためのインフラ基盤です。
+
+プレイヤーからの接続はクラウド上の軽量プロキシVMで受け、VPN経由でオンプレミスの Kubernetes クラスタへ転送します。
+これにより、**グローバル公開はクラウド側に集約しつつ、ゲームサーバー本体は自宅ラボ上で柔軟に運用**できます。
+
+### 接続イメージ
+
+```text
+Player
+  → Cloud Proxy VM
+  → Tailscale VPN
+  → On-prem k3s Cluster
+  → Minecraft Server Pods
+```
+
+---
+
+## 技術スタックの概要
+
+| レイヤー      | 技術                    | 役割                                       |
+| --------- | --------------------- | ---------------------------------------- |
+| クラウド入口    | GCE + Docker Compose  | Java / Bedrock 接続の透過転送                   |
+| VPN       | Tailscale (WireGuard) | クラウド ↔ オンプレの閉域接続                         |
+| ゲームバックエンド | k3s (オンプレ VM)         | Java / Bedrock サーバーのコンテナ実行基盤             |
+| 監視        | GCE + Docker Compose  | VictoriaMetrics / VictoriaLogs / Grafana |
+| 長期分析      | BigQuery              | メトリクス長期保存・可視化                            |
+| IaC       | Terraform + Ansible   | GCP・オンプレVM・クラスタ構成の宣言的管理                  |
+
+---
+
+# アーキテクチャ概要
 
 ```mermaid
 flowchart LR
-    subgraph Entry["エントリーポイント"]
-        LB[LoadBalancer]
-        Velocity[Velocity Proxy]
+    Player["Player"]
+
+    subgraph GCE_Proxy["Cloud Proxy VM"]
+        socat_tcp["socat-tcp\nTCP :25565"]
+        socat_bedrock["socat-bedrock\nUDP :19132"]
+        ts_proxy["tailscaled"]
     end
 
-    subgraph GKE["GKE Autopilot"]
-        Lobby[Lobby Server]
+    subgraph Tailscale["Tailscale VPN"]
+        ts_net["Private Mesh Network"]
     end
 
-    subgraph OnPrem["オンプレミス k3s"]
-        Survival[Survival Server]
-        Industry[Industry Server]
+    subgraph OnPrem["On-prem k3s Cluster"]
+        survival["deploy-survival\nJava Server"]
+        bedrock["deploy-bedrock\nBedrock Server"]
+        bq_pod["bq-metrics"]
+        vector_ds["Vector DaemonSet"]
     end
 
-    subgraph Network["ネットワーク"]
-        TS[Tailscale VPN]
+    subgraph GCE_Mon["Cloud Monitoring VM"]
+        vm["VictoriaMetrics"]
+        vml["VictoriaLogs"]
+        grafana["Grafana"]
     end
 
-    LB --> Velocity
-    Velocity --> Lobby
-    Velocity <--> TS
-    TS --> Survival
-    TS --> Industry
-```
-
-### データフロー
-
-1. **プレイヤー接続**: `mc.example.com:25565` → GKE LoadBalancer
-2. **プロキシ処理**: Velocity がサーバー振り分け（lobby/survival/industry）
-3. **GKE内通信**: Lobby は同一クラスター内で直接接続
-4. **オンプレ通信**: Tailscale Sidecar → Subnet Router → k3s Service
-
-### Secret の流れ
-
-```mermaid
-flowchart TD
-    K8S_Secret["Kubernetes Secret<br/>(velocity-secret)"]
-    InitContainer["initContainer"]
-    ConfigFile["forwarding.secret"]
-    Velocity["Velocity Proxy"]
-    Paper["Paper Server"]
-
-    K8S_Secret -->|"環境変数注入"| InitContainer
-    InitContainer -->|"ファイル生成"| ConfigFile
-    ConfigFile -->|"Volume Mount"| Velocity
-    K8S_Secret -->|"同じSecretを共有"| Paper
+    Player -->|"TCP 25565"| socat_tcp
+    Player -->|"UDP 19132"| socat_bedrock
+    socat_tcp --> ts_proxy
+    socat_bedrock --> ts_proxy
+    ts_proxy -->|Tailscale| survival
+    ts_proxy -->|Tailscale| bedrock
+    survival -->|"PromQL"| bq_pod
+    bq_pod -->|"Streaming Insert"| BQ[(BigQuery)]
+    vector_ds -->|"Log Forwarding"| vml
+    OnPrem -->|"Metrics Push"| vm
+    GCE_Proxy -->|"Host Metrics Push"| vm
+    vm --> grafana
+    vml --> grafana
 ```
 
 ---
 
-## ディレクトリ構成
+## 接続フロー
 
+### Java Edition
+
+```text
+Player
+  → Cloud Proxy VM :25565/TCP
+  → socat TCP forwarder
+  → Tailscale VPN
+  → k3s Service (NodePort)
+  → Java Minecraft Pod
 ```
+
+### Bedrock Edition
+
+```text
+Player
+  → Cloud Proxy VM :19132/UDP
+  → socat UDP forwarder
+  → Tailscale VPN
+  → Bedrock Server Pod
+```
+
+---
+
+# コンポーネント詳細
+
+## 1. クラウドプロキシ層
+
+クラウド側には、Minecraft クライアントからの入口となる**軽量なプロキシVM**を配置しています。
+このVMではゲームサーバー本体は動かさず、TCP/UDP の透過転送のみを担当させています。
+
+### 主な役割
+
+* Java版の TCP 接続をオンプレ k3s へ転送
+* Bedrock版の UDP 接続をオンプレ k3s へ転送
+* ホストメトリクスの収集・監視基盤への送信
+
+### 採用意図
+
+* パブリック公開範囲をクラウド側に限定できる
+* 自宅回線へ直接ポート公開しない構成にできる
+* ゲームサーバー本体の負荷と公開入口の責務を分離できる
+* プロキシ層を将来的に再設計・差し替えしやすい
+
+### 代表的なサービス
+
+| コンテナ / サービス     | 役割                  |
+| --------------- | ------------------- |
+| `socat-tcp`     | Java TCP 接続の透過転送    |
+| `socat-bedrock` | Bedrock UDP 接続の透過転送 |
+| `node-exporter` | VM ホストメトリクス収集       |
+| `vmagent-host`  | 監視基盤へのメトリクス送信       |
+
+---
+
+## 2. オンプレ k3s バックエンド
+
+ゲームサーバー本体は、オンプレミスの仮想化基盤上に構築した **k3s クラスタ**で稼働しています。
+Java版・Bedrock版をコンテナ化し、Kubernetes 上で運用しています。
+
+### 主な役割
+
+* Java サーバーの稼働
+* Bedrock サーバーの稼働
+* ログ転送
+* メトリクスの集約と長期保存用データ生成
+* バックアップジョブの定期実行
+
+### ゲームサーバー構成
+
+| Deployment         | 役割           | 公開方式                          |
+| ------------------ | ------------ | ----------------------------- |
+| `deploy-survival`  | Java版サーバー    | Kubernetes Service (NodePort) |
+| `deploy-bedrock`   | Bedrock版サーバー | hostPort / 直接公開               |
+| `mc-log-shipper`   | ゲームログ転送      | サイドカー / 補助Deployment          |
+| `bq-metrics`       | メトリクス長期保存連携  | Deployment                    |
+| `vector-daemonset` | ノードログ収集      | DaemonSet                     |
+
+### 設計上のポイント
+
+* **Java版と Bedrock版を分離**し、それぞれに最適な公開方式を採用
+* **監視・ログ・バックアップをゲームプロセスから分離**
+* ワールド運用や MOD 構成に合わせて、Kubernetes 側の構成変更がしやすい形を維持
+
+---
+
+## 3. クラウド監視層
+
+監視基盤はゲームクラスタとは別のクラウドVM上に分離しています。
+これにより、**ゲームクラスタ側に障害が発生しても監視系が巻き込まれにくい構成**にしています。
+
+### 主な役割
+
+* メトリクス保存
+* ログ保存
+* ダッシュボード可視化
+* アラート評価・通知
+
+### 構成要素
+
+| コンポーネント           | 役割               |
+| ----------------- | ---------------- |
+| `VictoriaMetrics` | メトリクスTSDB        |
+| `VictoriaLogs`    | ログ保存             |
+| `vmagent`         | メトリクス受信 / ルーティング |
+| `Vector`          | ログ受信 / 加工        |
+| `Grafana`         | ダッシュボード          |
+| `Alertmanager`    | アラート通知           |
+| `vmalert`         | アラートルール評価        |
+
+### 設計意図
+
+* ゲームサーバー基盤から**独立した観測者**を置く
+* 監視データの可視化と分析をクラスタ障害時にも継続しやすくする
+* 小規模構成でもメトリクス / ログ / アラートを一貫管理できるようにする
+
+---
+
+# ネットワーク構成
+
+## 基本方針
+
+* プレイヤーからの通信は**クラウド側のプロキシVM**で受ける
+* クラウド ↔ オンプレ間は **Tailscale VPN** で接続する
+* オンプレ側のゲームサーバーは原則としてインターネットへ直接公開しない
+
+## ポートマッピング
+
+| プロトコル | 外部ポート | 転送先                 |
+| ----- | ----- | ------------------- |
+| TCP   | 25565 | Java Minecraft サーバー |
+| UDP   | 19132 | Bedrock サーバー        |
+
+---
+
+# 監視・ログ基盤
+
+## メトリクス収集
+
+```text
+Cloud Proxy VM
+  └─ host metrics → VictoriaMetrics
+
+On-prem k3s Cluster
+  ├─ Minecraft metrics
+  └─ node / pod metrics
+      → VictoriaMetrics
+```
+
+### 収集対象の例
+
+* Minecraft サーバーの TPS / MSPT / プレイヤー数
+* ノードの CPU / メモリ / ディスク使用量
+* コンテナ / Pod 単位の状態情報
+* プロキシVMのホストメトリクス
+
+## 長期保存
+
+短期監視は VictoriaMetrics 側で保持し、長期分析に必要なメトリクスは BigQuery へ集約しています。
+これにより、**監視用途の軽さと、分析用途の保存性を分離**しています。
+
+### BigQuery を使う理由
+
+* 長期間の傾向分析がしやすい
+* ダッシュボード / レポート基盤と連携しやすい
+* 低頻度集約データを保存する用途と相性が良い
+
+## ログ収集
+
+```text
+Minecraft Pods
+  └─ log shipper → VictoriaLogs
+
+k3s Nodes
+  └─ Vector DaemonSet → VictoriaLogs
+```
+
+### 収集対象
+
+* Minecraft サーバーログ
+* ノードのシステムログ
+* 補助コンポーネントの動作ログ
+
+---
+
+# バックアップ戦略
+
+バックアップは、**ローカル保存 + 遠隔保存**の多層構成にしています。
+
+## 方針
+
+* ゲームワールドは定期バックアップ
+* ローカルオブジェクトストレージへ一次退避
+* 遠隔クラウドストレージへ二次退避
+* 手動リストア可能な状態を維持
+
+## バックアップ対象
+
+* Java版ワールドデータ
+* Bedrock版ワールドデータ
+* 必要に応じて設定ファイル / 補助データ
+
+## 設計意図
+
+* 誤操作やワールド破損への備え
+* 単一ストレージ障害に対する冗長化
+* 長期保管コストと復旧性のバランス確保
+
+---
+
+# ディレクトリ構成
+
+```text
 .
-├── README.md                 # プロジェクト概要（ポートフォリオ向け）
-├── LICENSE                   # MIT License
-├── docs/                     # ドキュメント
-│   ├── OVERVIEW.md          # ← このファイル
-│   └── OPERATIONS.md        # 運用監視フロー
+├── Terraform/                # GCP・オンプレリソースの IaC
+│   ├── gce.tf
+│   ├── monitoring.tf
+│   ├── proxmox.tf
+│   ├── gcs_backup.tf
+│   └── billing.tf
 │
-├── Ansible/                  # 構成管理
-│   ├── ansible.cfg          # Ansible設定
-│   ├── inventory.ini        # ホスト定義
-│   ├── install_k3s.yml      # k3sセットアップ
-│   └── deploy_minecraft.yml # マニフェストデプロイ
+├── k8s/onprem/               # k3s クラスタ用マニフェスト
+│   ├── backend-servers.yaml
+│   ├── helm/
+│   ├── bds-backup-cronjob.yaml
+│   ├── gcs-backup-cronjob.yaml
+│   ├── bq-metrics.yaml
+│   ├── mc-log-shipper.yaml
+│   └── vector-daemonset.yaml
 │
-├── Terraform/                # インフラプロビジョニング
-│   ├── main.tf              # メイン設定
-│   ├── gke.tf               # GKE/VPC/NAT定義
-│   ├── proxmox.tf           # オンプレVM定義
-│   ├── variables.tf         # 変数定義
-│   ├── output.tf            # 出力定義
-│   └── *.tfvars             # 変数値
+├── gce/
+│   ├── compose.yaml          # プロキシVM構成
+│   ├── cloud-init.yaml
+│   ├── monitoring/
+│   └── monitoring-cloud-init.yaml
 │
-└── k8s/                      # Kubernetesマニフェスト
-    ├── gke/                  # GKE用
-    │   ├── 00-namespace.yaml
-    │   ├── 01-secrets.yaml.template
-    │   ├── 02-velocity-config.yaml
-    │   ├── 10-velocity-deployment.yaml
-    │   ├── 11-lobby-deployment.yaml
-    │   └── 20-services.yaml
-    │
-    └── onprem/               # オンプレk3s用
-        ├── backend-servers.yaml
-        └── proxy.yaml
-```
-
-### ファイル命名規則
-
-| パターン | 意味 |
-|----------|------|
-| `00-`, `01-`... | 適用順序（数字が小さい順に適用） |
-| `*.template` | Secret等を含むテンプレート（Git管理外推奨） |
-| `deploy-*` | Deployment リソース |
-| `svc-*` | Service リソース |
-| `pvc-*` | PersistentVolumeClaim |
-
----
-
-## 環境構成
-
-### GKE (Google Kubernetes Engine)
-
-| 項目 | 値 |
-|------|-----|
-| クラスター名 | `tak-entrance` |
-| リージョン | `asia-northeast1` (東京) |
-| モード | Autopilot |
-| Namespace | `minecraft` |
-
-### オンプレミス
-
-| 項目 | 値 |
-|------|-----|
-| 仮想化基盤 | Proxmox VE |
-| Kubernetes | k3s |
-| 物理サーバー | PRIMERGY TX2540 M1 |
-| スペック | Xeon 20C/40T, 192GB ECC RAM |
-
-### ネットワーク
-
-| CIDR | 用途 |
-|------|------|
-| `10.100.0.0/20` | GKE Subnet |
-| `10.101.0.0/16` | GKE Pod CIDR |
-| `10.102.0.0/20` | GKE Service CIDR |
-| `10.43.0.0/16` | k3s Service CIDR (Tailscale advertise) |
-
----
-
-## 開発環境セットアップ
-
-### 必要なツール
-
-```bash
-# 必須
-terraform --version   # >= 1.5.0
-ansible --version     # any recent
-kubectl version       # any recent
-gcloud --version      # any recent
-
-# 推奨
-k9s                   # Kubernetes TUI
-tailscale             # VPN クライアント
-```
-
-### 認証設定
-
-```bash
-# GCP認証
-gcloud auth login
-gcloud auth application-default login
-
-# GKEクレデンシャル取得
-gcloud container clusters get-credentials tak-entrance \
-  --region asia-northeast1 \
-  --project YOUR_PROJECT_ID
-
-# Tailscale認証（必要な場合）
-tailscale up
-```
-
-### ローカルでのマニフェスト検証
-
-```bash
-# 構文チェック
-kubectl apply --dry-run=client -f k8s/gke/
-
-# Terraform検証
-cd Terraform
-terraform validate
-terraform plan
+├── Ansible/                  # k3s セットアップ・デプロイ自動化
+├── Grafana/                  # ダッシュボード JSON
+├── mods/                     # カスタム MOD / 補助コード
+├── ModList/                  # MODパック関連スクリプト
+└── Documents/
+    ├── README/               # ADR / Overview
+    ├── Mermaids/             # アーキテクチャ図
+    └── OperationPostmortem/  # 障害記録・運用知見
 ```
 
 ---
 
-## ブランチ戦略
+# 運用ルール
 
-```mermaid
-flowchart LR
-    subgraph main["main"]
-        M1((init)) --> M2((v1.1.0))
-    end
+## Pod 再起動ポリシー
 
-    subgraph develop["develop"]
-        D1((feature-A)) --> D2((merge))
-    end
+Minecraft サーバー系 Deployment は、**メモリ負荷の高いワークロード**として扱っています。
+そのため、再起動時は旧 Pod と新 Pod の同時起動によるメモリ圧迫を避ける必要があります。
 
-    subgraph feature["feature/*"]
-        F1((update velocity))
-    end
+### 方針
 
-    M1 -.-> D1
-    F1 --> D2
-    D2 --> M2
-```
-ブランチフロー:
+* ローリング再起動を安易に使わない
+* 必要に応じて明示的にスケールダウン → スケールアップする
+* ワールド整合性とノードメモリを優先する
 
-main から develop を作成
-develop から feature/* ブランチを作成
-作業完了後 develop にマージ
-リリース時に main へマージしてタグ付け
+## kubectl / helm 運用
 
-| ブランチ | 用途 |
-|----------|------|
-| `main` | 本番環境適用済みの安定版 |
-| `develop` | 開発統合ブランチ |
-| `feature/*` | 機能追加 |
-| `fix/*` | バグ修正 |
-| `docs/*` | ドキュメント更新 |
+クラスタ操作は、**管理対象ノード経由で実行する運用**を前提にしています。
+これにより、ローカル環境差分や誤接続を避け、運用経路を固定化しています。
+
+## Terraform 運用
+
+* `plan` を確認してから `apply`
+* 機密値はコードへ直書きせず外部化
+* GCP / オンプレ構成変更は IaC を正とする
 
 ---
 
-## コントリビューションガイドライン
+# ブランチ戦略・コミット規約
 
-### コミットメッセージ規約
+## ブランチ運用
 
-```
+| ブランチ        | 用途       |
+| ----------- | -------- |
+| `main`      | 本番反映済み構成 |
+| `feature/*` | 機能追加     |
+| `fix/*`     | バグ修正     |
+| `docs/*`    | ドキュメント更新 |
+
+## コミットメッセージ
+
+```text
 <type>(<scope>): <subject>
-
-<body>
 ```
 
-**Type:**
-- `feat`: 新機能
-- `fix`: バグ修正
-- `docs`: ドキュメント
-- `refactor`: リファクタリング
-- `chore`: 雑務（依存更新等）
+| type       | 用途       |
+| ---------- | -------- |
+| `feat`     | 新機能      |
+| `fix`      | バグ修正     |
+| `docs`     | ドキュメント   |
+| `refactor` | リファクタリング |
+| `chore`    | 依存更新・雑務  |
 
-**例:**
-```
-feat(gke): Add HPA for lobby server
+### scope 例
 
-- Configure min/max replicas
-- Set CPU threshold to 70%
-```
-
-### プルリクエスト手順
-
-1. `develop` から feature ブランチを作成
-2. 変更を実装・コミット
-3. `terraform validate` / `kubectl --dry-run` で検証
-4. PR作成、レビュー依頼
-5. レビュー承認後、`develop` にマージ
-
-### 変更時の確認事項
-
-| 変更対象 | 確認事項 |
-|----------|----------|
-| Terraform | `terraform plan` で差分確認 |
-| k8s マニフェスト | `--dry-run=client` で構文確認 |
-| Ansible | `--check` モードで事前確認 |
-| Secret関連 | `.template` ファイルのみ変更、実値はコミットしない |
+* `gce`
+* `k8s`
+* `terraform`
+* `monitoring`
+* `backup`
+* `bedrock`
 
 ---
 
+# このリポジトリで表現したいこと
 
+このプロジェクトは、単に Minecraft サーバーを立てるためのものではなく、以下のような**運用設計の一貫性**を示すことを目的としています。
 
-## ❓ FAQ
+* **クラウド入口 + オンプレ実行基盤**という役割分離
+* **Terraform / Ansible / Kubernetes** を用いた段階的な構成管理
+* **監視・ログ・長期分析・バックアップ**を含めた運用設計
+* 個人開発環境であっても、**再現性・可観測性・復旧性**を意識したインフラ設計
 
-### Q: オンプレ環境がないと開発できない？
+---
 
-**A:** GKE側のみの変更であれば不要です。`k8s/gke/` 配下のマニフェストは GKE 単体でテスト可能です。オンプレ連携部分は Tailscale の接続確認が必要です。
+# 関連ドキュメント
 
-### Q: Secret の値はどこで管理している？
+* `ADRs.md` : 技術的意思決定の記録
+* `OperationPostmortem/` : 障害記録・運用上の学び
+* `Grafana/` : ダッシュボード定義
+* `k8s/onprem/` : ゲームサーバー / 補助コンポーネントのマニフェスト
+* `Terraform/` : GCP / オンプレの IaC 定義
 
-**A:** 本番環境の Secret は直接 Kubernetes に作成しており、Git には `.template` ファイルのみ含まれています。実値は別途セキュアに管理してください。
-
-### Q: Spot Pod が中断されたらどうなる？
-
-**A:** GKE が自動的に再スケジュールします。Velocity/Lobby はステートレス設計のため、30秒程度で復旧します。プレイヤーは一時的に切断されますが、再接続で復帰可能です エラーバジェットとしてリスク受容の判断をしました。
+```
+```
