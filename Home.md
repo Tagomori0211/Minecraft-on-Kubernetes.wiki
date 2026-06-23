@@ -256,7 +256,6 @@ VPS 単体と同価格帯で Terraform 管理・k3s・Tailscale・VictoriaMetric
 |-------------|------|
 | [OVERVIEW.md](OVERVIEW.md) | コンポーネント詳細・運用ルール・ディレクトリ構成 |
 | [ADRs](ADRs) | アーキテクチャ決定記録（技術選定の背景と根拠） |
-| [OperationPostmortem/](OperationPostmortem/) | 障害ポストモーテム |
 
 ---
 
