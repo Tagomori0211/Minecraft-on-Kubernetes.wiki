@@ -14,5 +14,5 @@
   - [[Operations Postmortem Bedrock版 接続障害 & Vibrant Visuals グレーアウト]]
   - [[Operations Postmortem コスト過剰事案]]
   - [[Operations Postmortem Bedrock版接続障害-不正MOTD]]
-　- [[Operations Postmortem TailScake認証切れ]]
+  - [[Operations Postmortem TailScake認証切れ]]
 
