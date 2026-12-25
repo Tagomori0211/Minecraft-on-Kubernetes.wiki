@@ -15,9 +15,9 @@
 
 ## プロジェクト概要
 
-Java 版・Bedrock 版に両対応した Minecraft サーバーを、**GCP（GCE）とオンプレミスのハイブリッド構成**で運用するインフラ基盤です。
+Bedrock 版の Minecraft サーバーを、**GCP（GCE）とオンプレミスのハイブリッド構成**で運用するインフラ基盤です。
 
-クラウド側は **socat 透過転送のみ** に機能を絞り込んだ薄いプロキシ層（e2-micro）とし、メモリ集約型のゲームサーバーをオンプレミス k3s に寄せることでコストを最小化。監視・ログ基盤は独立した GCE VM（e2-small）上に構築し、クラスタ障害時も観測を継続できる設計としています。
+クラウド側は **socat 透過転送のみ** に機能を絞り込んだ薄いプロキシ層（e2-micro）とし、メモリ集約型、CPU負荷の高いのゲームサーバーをオンプレミス k3s に寄せることでコストを最小化。監視・ログ基盤はgateway上のVMに集約しコストを最小化する設計としています。
 
 インフラ全体を Terraform / Ansible / Kubernetes マニフェストで宣言的に管理し、メトリクス・ログ・アラート・バックアップ・課金通知まで IaC の範囲に含めています。
 
@@ -78,9 +78,6 @@ flowchart LR
 ### 接続フロー
 
 ```
-Java:    プレイヤー → 静的IP:25565/TCP
-              → socat-tcp → Tailscale → k3s NodePort
-              → NeoForge Survival サーバー
 
 Bedrock: プレイヤー → 静的IP:19132/UDP
               → socat-bedrock → Tailscale → k3s hostPort
@@ -95,10 +92,10 @@ Bedrock: プレイヤー → 静的IP:19132/UDP
 
 | ツール | 用途 |
 |--------|------|
-| **Terraform** | GCE VM / MIG / VPC / IAM / BigQuery / Pub/Sub / Budget / Proxmox VM |
+| **Terraform** | GCE VM / IAM / BigQuery / Pub/Sub / Budget / Proxmox VM |
 | **Ansible** | k3s + Tailscale インストール、マニフェストデプロイ |
 | **Kubernetes (k3s)** | ゲームサーバー・バックアップ CronJob・監視エージェントのオーケストレーション |
-| **Docker Compose** | GCE プロキシ VM・GCE 監視 VM のコンテナ管理 |
+| **Docker Compose** | GCE プロキシ・監視 VM のコンテナ管理 |
 
 ### クラウドサービス
 
